@@ -246,3 +246,66 @@ lb_wide <- lb %>%
   )
 
 utils::head(lb_wide, 10)
+
+# Pivot back to long format
+lb_long <- lb_wide %>%
+  tidyr::pivot_longer(
+    cols = c(ALT, AST, BILI),
+    names_to = "LBTESTCD",
+    values_to = "LBSTRESN"
+  ) %>%
+  dplyr::filter(!is.na(LBSTRESN))
+
+utils::head(lb_long, 10)
+
+# Subjects who were dosed (in EX)
+subjects_dosed <- ex %>%
+  dplyr::distinct(USUBJID)
+
+# Subjects with AEs
+subjects_with_ae <- ae %>%
+  dplyr::distinct(USUBJID)
+
+# Find dosed subjects with NO AEs
+dosed_no_ae <- subjects_dosed %>%
+  dplyr::anti_join(subjects_with_ae, by = "USUBJID")
+
+cat("Subjects dosed:", nrow(subjects_dosed), "\n")
+
+cat("Subjects with AEs:", nrow(subjects_with_ae), "\n")
+
+cat("Dosed subjects with NO AEs:", nrow(dosed_no_ae), "\n")
+
+# Complete analysis: AE summary by SOC and Treatment Arm
+complete_ae_summary <- ae %>%
+  # Join with demographics
+  dplyr::inner_join(
+    dm %>% dplyr::select(USUBJID, ARM, AGE, SEX),
+    by = "USUBJID"
+  ) %>%
+  # Create severity score
+  dplyr::mutate(
+    AESEV_N = dplyr::case_when(
+      AESEV == "MILD"     ~ 1L,
+      AESEV == "MODERATE" ~ 2L,
+      AESEV == "SEVERE"   ~ 3L,
+      TRUE                ~ NA_integer_
+    )
+  ) %>%
+  # Group and summarize
+  dplyr::group_by(ARM, AEBODSYS) %>%
+  dplyr::summarise(
+    n_events = dplyr::n(),
+    n_subjects = dplyr::n_distinct(USUBJID),
+    n_serious = sum(AESER == "Y", na.rm = TRUE),
+    mean_severity = round(mean(AESEV_N, na.rm = TRUE), 2),
+    .groups = "drop"
+  ) %>%
+  # Filter to most common SOCs
+  dplyr::filter(n_events >= 5) %>%
+  # Sort
+  dplyr::arrange(ARM, dplyr::desc(n_events))
+
+# Display top results
+utils::head(complete_ae_summary, 15)
+
